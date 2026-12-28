@@ -65,3 +65,26 @@ test('OAuth não configurado explica a credencial que falta', async () => {
   const d = await r.json();
   assert.match(d.error, /GITHUB_CLIENT_ID/);
 });
+test('Terraria: tamanho do mundo 1/2/3, padrão grande, troca nas configurações', async () => {
+  const login = await call('POST', '/api/auth/login',
+    { email: 'teste@nexa.dev', password: 'senha12345' });
+  assert.equal(login.status, 200);
+  for (const size of [1, 2, 3]) {
+    const { status, data } = await call('POST', '/api/servers',
+      { name: 'Terraria ' + size, templateId: 'terraria', ramMb: 1024, worldSize: size });
+    assert.equal(status, 201);
+    assert.equal(data.server.world_size, size);
+  }
+  // sem informar: padrão grande (3); inválido também cai no grande
+  const padrao = await call('POST', '/api/servers',
+    { name: 'Terraria padrão', templateId: 'terraria', ramMb: 1024 });
+  assert.equal(padrao.data.server.world_size, 3);
+  const invalido = await call('POST', '/api/servers',
+    { name: 'Terraria inválido', templateId: 'terraria', ramMb: 1024, worldSize: 9 });
+  assert.equal(invalido.data.server.world_size, 3);
+  // trocar nas configurações persiste (vale pro próximo mundo gerado)
+  const id = padrao.data.server.id;
+  const patch = await call('PATCH', '/api/servers/' + id, { world_size: 2 });
+  assert.equal(patch.status, 200);
+  assert.equal(patch.data.server.world_size, 2);
+});
