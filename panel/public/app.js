@@ -515,6 +515,13 @@ async function openCreateDrawer() {
           <p class="small muted">latest = mais recente estável</p></div>
         <div class="field" style="flex:1"><label>Jogadores</label><input id="c-players" type="number" value="20" min="1" max="1000"></div>
       </div>
+      <div class="field" id="c-world-wrap" style="display:none"><label>Tamanho do mundo (Terraria)</label>
+        <select id="c-world">
+          <option value="3" selected>Grande</option>
+          <option value="2">Médio</option>
+          <option value="1">Pequeno</option>
+        </select>
+        <p class="small muted">Vale para o mundo novo, gerado na primeira abertura.</p></div>
       <div class="field"><label>Memória RAM: <strong id="c-ram-label">2 GB</strong></label>
         <input type="range" id="c-ram" min="512" max="8192" step="512" value="2048"></div>
       <details><summary style="cursor:pointer;color:var(--muted);font-weight:600;margin-bottom:12px">Configurações avançadas</summary>
@@ -550,6 +557,7 @@ async function openCreateDrawer() {
       if (+ram.value < sel.minRamMb) { ram.value = sel.minRamMb; $('#c-ram-label').textContent = fmtMb(+ram.value); }
     });
     $('#c-template-note').textContent = sel.notes;
+    const ww = $('#c-world-wrap'); if (ww) ww.style.display = sel.game === 'Terraria' ? '' : 'none';
     const ew = $('#c-eula-wrap'); if (ew) ew.style.display = hostKind === 'falix' && sel.game.startsWith('Minecraft') ? '' : 'none';
   }
   function renderHost() {
@@ -574,7 +582,8 @@ async function openCreateDrawer() {
       const r = await api('/api/servers', { method: 'POST', body: {
         name: $('#c-name').value, templateId: sel.id, version: $('#c-version').value || 'latest',
         ramMb: +$('#c-ram').value, cpuPercent: +$('#c-cpu').value, diskMb: +$('#c-disk').value,
-        maxPlayers: +$('#c-players').value, region: $('#c-region').value, idleMinutes: +$('#c-idle').value,
+        maxPlayers: +$('#c-players').value, worldSize: +$('#c-world').value,
+        region: $('#c-region').value, idleMinutes: +$('#c-idle').value,
         hostKind, eulaAccepted: $('#c-eula').checked, nodeId: hostKind === 'nexanode' ? $('#c-node').value || undefined : undefined } });
       close();
       toast(r.server.status === 'aguardando_maquina'
@@ -1123,6 +1132,14 @@ async function tabConfig(s, role) {
         <div class="field" style="flex:1"><label>Jogadores</label><input name="max_players" type="number" value="${s.max_players}" min="1"></div>
         <div class="field" style="flex:1"><label>Desligar sem jogadores (min)</label><input name="idle_minutes" type="number" value="${s.idle_minutes}" min="0"></div>
       </div>
+      ${s.game === 'Terraria' ? `<div class="row"><div class="field" style="flex:1"><label>Tamanho do mundo (Terraria)</label>
+        <select name="world_size">
+          <option value="3" ${(+s.world_size || 3) === 3 ? 'selected' : ''}>Grande</option>
+          <option value="2" ${+s.world_size === 2 ? 'selected' : ''}>Médio</option>
+          <option value="1" ${+s.world_size === 1 ? 'selected' : ''}>Pequeno</option>
+        </select>
+        <p class="small muted">Vale para o próximo mundo gerado. Se já existe um mundo, ele <strong>não</strong> muda de tamanho nem é apagado: para trocar o tamanho, apague o mundo atual (aba Arquivos, pasta worlds) e reinicie o servidor.</p>
+      </div></div>` : ''}
       <p class="small muted">Mudanças de RAM/CPU valem na próxima inicialização. Trocar a versão exige reinstalar.</p>
       <button class="btn primary" style="margin-top:12px">Salvar</button>
     </form></section>
@@ -1136,7 +1153,7 @@ async function tabConfig(s, role) {
   $('#cfg-form').onsubmit = async e => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    for (const k of ['ram_mb', 'cpu_percent', 'disk_mb', 'max_players', 'idle_minutes']) fd[k] = +fd[k];
+    for (const k of ['ram_mb', 'cpu_percent', 'disk_mb', 'max_players', 'idle_minutes', 'world_size']) if (fd[k] !== undefined) fd[k] = +fd[k];
     try { const r = await api(`/api/servers/${s.id}`, { method: 'PATCH', body: fd });
       currentServer = r.server; refreshServerHeader(r.server); toast('Configurações salvas.'); }
     catch (err) { toast(err.message, true); }
