@@ -21,12 +21,40 @@ import (
 	"time"
 )
 
+// MaxServersPerMachine é o limite duro de servidores por máquina parceira,
+// definido pelo Senhor em 2026-12-28. NEXANODE_MAX_SERVERS só pode baixar
+// esse teto (máquina fraca), nunca subir acima de 5.
+const MaxServersPerMachine = 5
+
 var (
 	panelURL  = strings.TrimRight(envOr("NEXAHOST_PANEL", "http://localhost:8080"), "/")
 	nodeToken = os.Getenv("NEXANODE_TOKEN")
 	dataDir   = envOr("NEXANODE_DATA", "./nexanode-data")
 	client    = &http.Client{Timeout: 120 * time.Second}
 )
+
+func maxServers() int {
+	if v := os.Getenv("NEXANODE_MAX_SERVERS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < MaxServersPerMachine {
+			return n
+		}
+	}
+	return MaxServersPerMachine
+}
+
+// checkServerLimit recusa uma instância nova além do limite. Instância já
+// conhecida (restart/start do mesmo servidor) nunca é recusada por isto.
+func checkServerLimit(serverID string) error {
+	instMu.Lock()
+	defer instMu.Unlock()
+	if _, ok := instances[serverID]; ok {
+		return nil
+	}
+	if len(instances) >= maxServers() {
+		return fmt.Errorf("limite de %d servidores por máquina atingido: esta máquina já tem %d servidores. Apague um servidor ou conecte outra máquina parceira", maxServers(), len(instances))
+	}
+	return nil
+}
 
 func envOr(k, d string) string {
 	if v := os.Getenv(k); v != "" {
@@ -108,7 +136,7 @@ func main() {
 	}
 	os.MkdirAll(filepath.Join(dataDir, "instances"), 0o755)
 	loadInstances()
-	fmt.Printf("[nexanode] painel %s · dados %s · %s/%s\n", panelURL, dataDir, runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("[nexanode] painel %s · dados %s · %s/%s · limite %d servidores/máquina\n", panelURL, dataDir, runtime.GOOS, runtime.GOARCH, maxServers())
 	go heartbeatLoop()
 	go eventsLoop()
 	go metricsLoop()
@@ -180,6 +208,7 @@ func heartbeatLoop() {
 			"arch": runtime.GOARCH, "cpuCores": runtime.NumCPU(),
 			"ramTotalMb": ram, "diskTotalMb": disk,
 			"playit": playitPresent(), "limitsMode": limitsMode(),
+			"maxServers": maxServers(), "serverCount": instanceCount(),
 		})
 		if err != nil {
 			fmt.Println("[nexanode] heartbeat:", err)
@@ -313,10 +342,24 @@ func runCommand(c Command) {
 	}
 	panelCall("POST", "/api/node/commands/"+c.ID+"/result", body)
 }
+func instanceCount() int {
+	instMu.Lock()
+	defer instMu.Unlock()
+	return len(instances)
+}
+
 func execute(c Command) (map[string]any, error) {
 	p := c.Payload
 	if p.ServerID == "" {
 		p.ServerID = c.ServerID
+	}
+	// Limite de 5 imposto também na máquina (defesa em profundidade: vale
+	// mesmo se o painel mandar um 6º servidor por engano).
+	if c.Type == "install" || c.Type == "start" || c.Type == "restart" {
+		if err := checkServerLimit(p.ServerID); err != nil {
+			statusEvent(p.ServerID, "erro", map[string]any{"error": err.Error()})
+			return nil, err
+		}
 	}
 	inst := getInstance(p)
 	switch c.Type {

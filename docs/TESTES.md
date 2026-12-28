@@ -74,3 +74,22 @@ latência brasileira.
   client.falixnodes.net/tools/api-keys e cola **no painel** (Configurações),
   nunca no chat.
 - NexaNode em máquina parceira real atrás de NAT/playit e jogador externo.
+
+## Rodada 2026-12-28 (0.2.0 — máquina parceira, limite de 5)
+
+- **Rota Codespace-como-host descartada**: termos oficiais do GitHub
+  proíbem hospedar aplicação de produção / atividade alheia a
+  desenvolvimento e teste no Codespaces (penalidade: restrição de acesso
+  e desativação de repo); quota grátis 60 h/mês (2 núcleos), idle desliga
+  sozinho e porta pública é só HTTP/HTTPS. Devcontainer do repo NexaNode
+  é só p/ desenvolver/testar o agente.
+- **Limite de 5 servidores por máquina** imposto no painel
+  (`tests/limite.test.mjs`: máquina online via heartbeat real, 5 criados,
+  6º recusado 409 com erro em pt-BR escolhendo a máquina e no automático,
+  teto não sobe pedindo 99) e no NexaNode (`limit_test.go`: 6º recusado,
+  existente passa, env não sobe o teto). Painel 17/17, Go vet + race verdes.
+- **Prévia executada**: painel local 0.2.0 + binário NexaNode amd64 real
+  conectou com token gerado pela API e apareceu Online 0/5 no
+  `GET /api/nodes`. Não provado: instalação systemd em máquina real do
+  Senhor/amigo, jogador externo via playit, release pública do NexaNode
+  (repo ainda não publicado nesta rodada).

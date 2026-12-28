@@ -294,11 +294,22 @@ async function viewMachines() {
           <span class="badge ${n.online ? 'ok' : ''}">${n.online ? 'Online' : 'Offline'}</span></div>
         <p class="small muted" style="margin:8px 0">${esc(n.provider)} · ${esc(n.region || 'região não informada')} · ${esc(n.arch || '')}</p>
         <p class="small">${n.cpu_cores} núcleos · ${fmtMb(n.ram_total_mb)} RAM · ${fmtMb(n.disk_total_mb)} livres</p>
-        <p class="small muted">RAM livre p/ servidores: ${fmtMb(Math.max(n.capacity.free, 0))} de ${fmtMb(n.capacity.total)} · ${n.servers} servidor(es)</p>
+        <p class="small muted">RAM livre p/ servidores: ${fmtMb(Math.max(n.capacity.free, 0))} de ${fmtMb(n.capacity.total)}</p>
+        <p class="small"><strong>${n.servers}/${n.max_servers || 5} servidores</strong> nesta máquina
+          ${n.full ? '<span class="badge warn">lotada — limite de 5 atingido</span>'
+                   : `<span class="badge ok">${n.slotsFree} vaga(s) livre(s)</span>`}</p>
         <p class="small muted">Portas ${n.port_start}–${n.port_end}${n.public_address ? ' · ' + esc(n.public_address) : ''}${n.playit ? ' · playit.gg detectado' : ''}</p>
         <p class="small muted">Limites: ${esc(n.limits_mode || '—')}</p>
       </div>`).join('') || '<div class="card empty">Nenhuma máquina parceira cadastrada ainda.</div>'}
     </div>
+    <section class="card" style="margin-bottom:16px"><h2>Máquina parceira (NexaNode)</h2>
+      <p class="muted small" style="margin-bottom:10px">Um PC ou VPS Linux qualquer (amd64/arm64) rodando o <strong>NexaNode</strong> —
+      repositório <a href="https://github.com/hyogaz/NexaNode" target="_blank" rel="noopener">hyogaz/NexaNode</a>.
+      Cada máquina aceita <strong>no máximo 5 servidores</strong>; o 6º é recusado pelo painel e pela máquina.
+      A conexão é de saída (funciona atrás de NAT); para os jogadores entrarem, endereço público ou túnel playit.gg na máquina.
+      GitHub Codespaces <strong>não</strong> é host — os termos do GitHub proíbem hospedar aplicação de produção nele; ele serve só para desenvolver/testar o NexaNode.</p>
+      ${state.user.role === 'admin' ? '<button class="btn small primary" id="add-node-2">Conectar máquina parceira (gerar token)</button>' : '<p class="small muted">Peça a um administrador para cadastrar a máquina e gerar o token.</p>'}
+    </section>
     <section class="card"><h2>Provedores e caminhos gratuitos</h2>
       <p class="muted small" style="margin-bottom:14px">Pesquisa honesta: não existe VPS de jogo grátis permanente sem cartão. O NexaHost usa a conta gratuita da Falix (API oficial), máquinas parceiras com NexaNode e provedores opcionais — sem contornar termos nem multiplicar cotas.</p>
       ${prov.providers.map(p => `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--border)">
@@ -314,18 +325,22 @@ async function viewMachines() {
   $('#goto-settings').onclick = () => go('settings');
   const add = $('#add-node');
   if (add) add.onclick = () => nodeFormModal();
+  const add2 = $('#add-node-2');
+  if (add2) add2.onclick = () => nodeFormModal();
 }
 function nodeFormModal() {
   const root = $('#drawer-root');
   root.innerHTML = `<div class="overlay open"></div><div class="modal"><div class="box">
     <h2>Cadastrar máquina parceira</h2>
-    <p class="muted small" style="margin-bottom:16px">Um PC ou servidor da comunidade rodando o <strong>NexaNode</strong> (binário único em Go). A conexão é de saída, funciona atrás de NAT; com playit.gg os jogadores entram de fora.</p>
+    <p class="muted small" style="margin-bottom:16px">Um PC ou VPS Linux da comunidade rodando o <strong>NexaNode</strong> (binário único em Go, repo hyogaz/NexaNode).
+    Limite de <strong>5 servidores por máquina</strong>. A conexão é de saída, funciona atrás de NAT; com playit.gg os jogadores entram de fora.</p>
     <form id="node-form">
       <div class="field"><label>Nome</label><input name="name" required placeholder="Ex.: PC do mimas"></div>
       <div class="field"><label>Região</label><input name="region" placeholder="Ex.: São Paulo, Brasil"></div>
       <div class="field"><label>Endereço público (opcional)</label><input name="publicAddress" placeholder="Ex.: casa.exemplo.com ou IP"></div>
       <div class="row"><div class="field" style="flex:1"><label>Porta inicial</label><input name="portStart" type="number" value="25565"></div>
-      <div class="field" style="flex:1"><label>Porta final</label><input name="portEnd" type="number" value="25665"></div></div>
+      <div class="field" style="flex:1"><label>Porta final</label><input name="portEnd" type="number" value="25665"></div>
+      <div class="field" style="flex:1"><label>Máx. servidores (até 5)</label><input name="maxServers" type="number" value="5" min="1" max="5"></div></div>
       <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" id="nf-cancel">Cancelar</button>
       <button class="btn primary">Gerar token</button></div>
     </form><div id="node-result"></div></div></div>`;
@@ -337,7 +352,7 @@ function nodeFormModal() {
       const r = await api('/api/nodes', { method: 'POST', body: fd });
       $('#node-result').innerHTML = `<div class="card" style="margin-top:16px">
         <h3>Token criado (mostrado uma vez)</h3>
-        <p class="small muted">Na máquina parceira, baixe o NexaNode das releases e rode:</p>
+        <p class="small muted">Na máquina parceira (Linux amd64/arm64), rode este comando — ele instala o NexaNode como serviço systemd já conectado neste painel (token mostrado uma vez, não compartilhe):</p>
         <pre class="mono small" style="white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:10px;margin:10px 0">${esc(r.install)}</pre>
         <button class="btn small" id="copy-install">${I.copy} Copiar comando</button>
         <button class="btn small primary" id="node-done">Pronto</button></div>`;
@@ -490,7 +505,8 @@ async function openCreateDrawer() {
           Aceito a <a href="https://www.minecraft.net/pt-br/eula" target="_blank" rel="noopener">EULA da Mojang</a> (exigida pela Falix p/ Minecraft)</label></div>
       <div class="field" id="c-node-wrap"><label>Máquina hospedeira</label>
         <select id="c-node"><option value="">Automática (melhor capacidade e região)</option>
-        ${nodes.map(n => `<option value="${n.id}">${esc(n.name)} · ${esc(n.region || '')} · ${n.online ? 'online' : 'offline'} · ${fmtMb(Math.max(n.capacity.free, 0))} livres</option>`).join('')}</select></div>
+        ${nodes.map(n => `<option value="${n.id}" ${n.full ? 'disabled' : ''}>${esc(n.name)} · ${esc(n.region || '')} · ${n.online ? 'online' : 'offline'} · ${n.servers}/${n.max_servers || 5} servidores${n.full ? ' (lotada)' : ''} · ${fmtMb(Math.max(n.capacity.free, 0))} livres</option>`).join('')}</select>
+        <p class="small muted" style="margin-top:6px">Limite de 5 servidores por máquina — máquina lotada não aceita servidor novo.</p></div>
       <div class="field"><label>Jogo</label><select id="c-game">${games.map(g => `<option ${g === sel.game ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
       <div class="field"><label>Software</label><div class="template-grid" id="c-templates"></div>
         <p class="small muted" id="c-template-note" style="margin-top:8px"></p></div>

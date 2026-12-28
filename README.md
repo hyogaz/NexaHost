@@ -1,4 +1,4 @@
-# 🟣 NexaHost 0.1.0 — Genesis
+# 🟣 NexaHost 0.2.0 — Genesis + máquina parceira
 
 Plataforma de hospedagem de servidores de jogos, inspirada na praticidade do
 Aternos, Pterodactyl e FalixNodes, com identidade própria preto/roxo e
@@ -21,9 +21,14 @@ termos). O NexaHost foi desenhado em cima do que existe de legítimo:
 2. **Servidor grátis na sua conta Falix** — 1 servidor de 3 GB/10 GB na
    Alemanha, sem cartão, integrado pela **API pública oficial** com a sua
    chave. Ping alto do Brasil, mas é grátis de verdade.
-3. **Máquinas parceiras com NexaNode** — um PC/servidor da comunidade
-   rodando nosso agente em Go. É o único caminho com latência brasileira
-   real; atrás de NAT, o playit.gg libera a entrada dos jogadores.
+3. **Máquinas parceiras com NexaNode** — um PC/VPS Linux da comunidade
+   rodando nosso agente em Go (repositório próprio
+   [hyogaz/NexaNode](https://github.com/hyogaz/NexaNode), instalador +
+   serviço systemd). **No máximo 5 servidores por máquina**, imposto no
+   painel e no agente; o 6º é recusado. É o único caminho com latência
+   brasileira real; atrás de NAT, o playit.gg libera a entrada dos
+   jogadores. GitHub Codespaces **não** é host (termos do GitHub) — só
+   desenvolvimento/teste do NexaNode.
 
 Nada de contornar cota, multiplicar contas, coletar crédito por script ou
 tráfego artificial para não dormir. Se não há máquina nem conta conectada,

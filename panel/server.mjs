@@ -19,7 +19,10 @@ const SECRET = process.env.PANEL_SECRET || '';
 if (!SECRET && process.env.NODE_ENV === 'production')
   console.warn('[nexahost] AVISO: defina PANEL_SECRET (cifra as chaves de integração).');
 const ALLOW_REG = process.env.ALLOW_REGISTRATION !== 'false';
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
+// Limite duro definido pelo Senhor (2026-12-28): no máximo 5 servidores
+// por máquina parceira. Imposto no painel e também no NexaNode.
+const MAX_SERVERS_PER_NODE = 5;
 
 const catalog = JSON.parse(fs.readFileSync(
   process.env.CATALOG_PATH || path.join(ROOT, '..', 'templates', 'catalog.json'), 'utf8'));
@@ -72,6 +75,7 @@ CREATE TABLE IF NOT EXISTS template_state(template_id TEXT PRIMARY KEY,enabled I
 CREATE INDEX IF NOT EXISTS idx_console_server ON console_lines(server_id,id);`);
 // migração idempotente (bancos da Genesis 0.1.0)
 try { db.exec('ALTER TABLE servers ADD COLUMN external_job TEXT'); } catch {}
+try { db.exec('ALTER TABLE nodes ADD COLUMN max_servers INTEGER NOT NULL DEFAULT 5'); } catch {}
 try { db.exec('ALTER TABLE backups ADD COLUMN external_id TEXT'); } catch {}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_metrics_server ON metrics(server_id,ts);
@@ -337,6 +341,15 @@ function nodeCapacity(nodeId) {
   const total = Math.floor((node.ram_total_mb || 0) * (node.overcommit || 1));
   return { free: total - used, total, used };
 }
+function nodeServerCount(nodeId) {
+  return q('SELECT COUNT(*) c FROM servers WHERE node_id=?', nodeId).c;
+}
+function nodeMaxServers(node) {
+  return Math.min(Math.max(node?.max_servers || MAX_SERVERS_PER_NODE, 1), MAX_SERVERS_PER_NODE);
+}
+function nodeFull(node) { return nodeServerCount(node.id) >= nodeMaxServers(node); }
+const nodeFullError = node =>
+  `Limite de ${nodeMaxServers(node)} servidores por máquina atingido: ${node.name} já tem ${nodeServerCount(node.id)} servidores. Apague um servidor ou conecte outra máquina parceira.`;
 async function powerServer(user, s, action) {
   if (action === 'start') {
     if (['online', 'iniciando'].includes(s.status)) return s;
@@ -516,6 +529,7 @@ route('GET', '/api/status', async (req, res) => json(res, 200, { name: 'NexaHost
   registration: ALLOW_REG, oauth: { github: !!(OAUTH.github.id && OAUTH.github.secret),
   discord: !!(OAUTH.discord.id && OAUTH.discord.secret) },
   curseforge: !!process.env.CURSEFORGE_API_KEY,
+  nexanode: { maxServersPerMachine: MAX_SERVERS_PER_NODE },
   nodesOnline: qa('SELECT id FROM nodes').filter(n => true).length &&
     qa('SELECT last_seen FROM nodes').filter(n => now() - n.last_seen < 90000).length }));
 
@@ -674,7 +688,7 @@ route('GET', '/api/servers', async (req, res) => {
     (SELECT server_id FROM members WHERE user_id=?) ORDER BY s.created_at DESC`, u.id, u.id).map(pubServer) });
 });
 function pickNode(user, ramMb, region, nodeId) {
-  const nodes = qa('SELECT * FROM nodes').filter(n => now() - n.last_seen < 90000);
+  const nodes = qa('SELECT * FROM nodes').filter(n => now() - n.last_seen < 90000 && !nodeFull(n));
   const scored = nodes.map(n => {
     const cap = nodeCapacity(n.id);
     let score = cap.free;
@@ -741,7 +755,19 @@ route('POST', '/api/servers', async (req, res) => {
     } catch (e) { return err(res, 502, `Falix: ${e.message}`); }
   }
 
+  if (b.nodeId) {
+    const chosen = q('SELECT * FROM nodes WHERE id=?', b.nodeId);
+    if (!chosen) return err(res, 404, 'Máquina não encontrada.');
+    if (nodeFull(chosen)) return err(res, 409, nodeFullError(chosen));
+  }
   const node = pickNode(u, ramMb, base.region, b.nodeId);
+  if (!node && !b.nodeId) {
+    const online = qa('SELECT * FROM nodes').filter(n => now() - n.last_seen < 90000);
+    if (online.length && online.every(n => nodeFull(n)))
+      return err(res, 409, 'Limite de ' + MAX_SERVERS_PER_NODE + ' servidores por máquina atingido: todas as máquinas online estão lotadas (' +
+        online.map(n => n.name + ': ' + nodeServerCount(n.id) + '/' + nodeMaxServers(n)).join(', ') +
+        '). Apague um servidor ou conecte outra máquina parceira.');
+  }
   const port = node ? allocPort(node) : null;
   const status = !node ? 'aguardando_maquina' : t.status === 'manual' ? 'manual_pendente' : 'instalando';
   run(`INSERT INTO servers(id,owner_id,name,template_id,version,status,host_kind,node_id,ram_mb,cpu_percent,
@@ -1166,26 +1192,32 @@ route('DELETE', '/api/servers/:id/content/:cid', async (req, res, p) => {
 // máquinas / admin
 route('GET', '/api/nodes', async (req, res) => {
   const u = needUser(req, res); if (!u) return;
-  json(res, 200, { nodes: qa('SELECT id,name,region,provider,arch,cpu_cores,ram_total_mb,disk_total_mb,port_start,port_end,public_address,playit,limits_mode,last_seen FROM nodes ORDER BY created_at')
-    .map(n => ({ ...n, online: now() - n.last_seen < 90000, capacity: nodeCapacity(n.id),
-      servers: q('SELECT COUNT(*) c FROM servers WHERE node_id=?', n.id).c })) });
+  json(res, 200, { maxServersPerMachine: MAX_SERVERS_PER_NODE,
+    nodes: qa('SELECT id,name,region,provider,arch,cpu_cores,ram_total_mb,disk_total_mb,port_start,port_end,public_address,playit,limits_mode,last_seen,max_servers FROM nodes ORDER BY created_at')
+    .map(n => { const servers = nodeServerCount(n.id); const max = nodeMaxServers(n);
+      return { ...n, max_servers: max, online: now() - n.last_seen < 90000, capacity: nodeCapacity(n.id),
+        servers, slotsFree: Math.max(max - servers, 0), full: servers >= max }; }) });
 });
 route('POST', '/api/nodes', async (req, res) => {
   const u = needAdmin(req, res); if (!u) return;
   const b = await readJson(req);
   const id = uid(); const token = 'nexanode_' + crypto.randomBytes(24).toString('hex');
-  run(`INSERT INTO nodes(id,name,token_hash,region,provider,port_start,port_end,public_address,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?)`, id, (b.name || 'Máquina').slice(0, 60), sha(token),
+  const maxServers = Math.min(Math.max(+b.maxServers || MAX_SERVERS_PER_NODE, 1), MAX_SERVERS_PER_NODE);
+  run(`INSERT INTO nodes(id,name,token_hash,region,provider,port_start,port_end,public_address,max_servers,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`, id, (b.name || 'Máquina').slice(0, 60), sha(token),
     (b.region || '').slice(0, 60), (b.provider || 'parceiro').slice(0, 40),
-    +b.portStart || 25565, +b.portEnd || 25665, (b.publicAddress || '').slice(0, 120), now());
+    +b.portStart || 25565, +b.portEnd || 25665, (b.publicAddress || '').slice(0, 120), maxServers, now());
   logActivity(u.id, null, 'cadastrou máquina', b.name || '');
-  json(res, 201, { node: { id, name: b.name }, token,
-    install: `NEXAHOST_PANEL=${PUBLIC_URL} NEXANODE_TOKEN=${token} ./nexanode` });
+  json(res, 201, { node: { id, name: b.name, max_servers: maxServers }, token,
+    install: `curl -fsSL https://raw.githubusercontent.com/hyogaz/NexaNode/main/install.sh | sudo NEXAHOST_PANEL=${PUBLIC_URL} NEXANODE_TOKEN=${token} bash`,
+    installManual: `NEXAHOST_PANEL=${PUBLIC_URL} NEXANODE_TOKEN=${token} ./nexanode` });
 });
 route('PATCH', '/api/nodes/:id', async (req, res, p) => {
   const u = needAdmin(req, res); if (!u) return;
   const b = await readJson(req);
-  const fields = ['name', 'region', 'provider', 'public_address', 'port_start', 'port_end', 'overcommit'];
+  if (b.max_servers !== undefined)
+    b.max_servers = Math.min(Math.max(+b.max_servers || MAX_SERVERS_PER_NODE, 1), MAX_SERVERS_PER_NODE);
+  const fields = ['name', 'region', 'provider', 'public_address', 'port_start', 'port_end', 'overcommit', 'max_servers'];
   const sets = [], vals = [];
   for (const f of fields) if (b[f] !== undefined) { sets.push(`${f}=?`); vals.push(b[f]); }
   if (sets.length) run(`UPDATE nodes SET ${sets.join(',')} WHERE id=?`, ...vals, p.id);
@@ -1257,11 +1289,15 @@ function nodeAuth(req, res) {
 route('POST', '/api/node/heartbeat', async (req, res) => {
   const node = nodeAuth(req, res); if (!node) return;
   const b = await readJson(req);
-  run(`UPDATE nodes SET last_seen=?,arch=?,cpu_cores=?,ram_total_mb=?,disk_total_mb=?,playit=?,limits_mode=?
+  const reportedMax = +b.maxServers > 0
+    ? Math.min(nodeMaxServers(node), +b.maxServers) : nodeMaxServers(node);
+  run(`UPDATE nodes SET last_seen=?,arch=?,cpu_cores=?,ram_total_mb=?,disk_total_mb=?,playit=?,limits_mode=?,max_servers=?
     WHERE id=?`, now(), b.arch || '', +b.cpuCores || 0, +b.ramTotalMb || 0, +b.diskTotalMb || 0,
-    b.playit ? 1 : 0, b.limitsMode || '', node.id);
+    b.playit ? 1 : 0, b.limitsMode || '', reportedMax, node.id);
+  node.max_servers = reportedMax;
   // servidores aguardando máquina entram nesta, se couberem
   for (const s of qa("SELECT * FROM servers WHERE status='aguardando_maquina' AND host_kind='nexanode' ORDER BY created_at")) {
+    if (nodeFull(node)) break; // limite de 5: o resto continua aguardando outra máquina
     const port = allocPort(node); if (!port) break;
     setStatus(s.id, templates.get(s.template_id)?.status === 'manual' ? 'manual_pendente' : 'instalando',
       { node_id: node.id, port, region: node.region });
@@ -1269,7 +1305,8 @@ route('POST', '/api/node/heartbeat', async (req, res) => {
     if (fresh.status === 'instalando') enqueue(node.id, s.id, 'install', templatePayload(fresh));
     addConsole(s.id, [`[NexaHost] Máquina ${node.name} conectou. Instalação iniciada.`]);
   }
-  json(res, 200, { ok: true, nodeId: node.id, name: node.name });
+  json(res, 200, { ok: true, nodeId: node.id, name: node.name,
+    maxServers: nodeMaxServers(node), servers: nodeServerCount(node.id) });
 });
 route('GET', '/api/node/commands', async (req, res) => {
   const node = nodeAuth(req, res); if (!node) return;
@@ -1325,7 +1362,7 @@ route('POST', '/api/node/events', async (req, res) => {
 if (!q('SELECT id FROM providers LIMIT 1')) {
   const seed = [
     ['Falix (conta do usuário)', 'falix', 'Alemanha', '1 servidor grátis de 3 GB/10 GB sem cartão, API oficial. Conecte sua chave em Configurações.'],
-    ['Máquina parceira (NexaNode)', 'nexanode', 'Onde estiver a máquina', 'PC/servidor da comunidade com o NexaNode. Melhor latência no Brasil; playit.gg atrás de NAT.'],
+    ['Máquina parceira (NexaNode)', 'nexanode', 'Onde estiver a máquina', 'PC/VPS Linux da comunidade com o NexaNode (repo hyogaz/NexaNode), até 5 servidores por máquina. Melhor latência no Brasil; playit.gg atrás de NAT. GitHub Codespaces não é host: os termos do GitHub proíbem hospedar aplicação de produção nele — serve só p/ desenvolver/testar o NexaNode.'],
     ['exaroton (opcional pago)', 'exaroton', 'EU/NA', 'API oficial, pago por uso em créditos. Não é dependência.'],
     ['Railway/Fly/AWS (opcional)', 'cloud', 'Várias', 'Para quem já tem conta; trial/créditos temporários, não base gratuita permanente.'],
   ];
