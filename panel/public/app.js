@@ -55,10 +55,28 @@ const templateStatus = t => t.status === 'funcional' ? '<span class="badge ok">F
 const fmtMb = mb => mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
 const fmtDate = ts => new Date(ts).toLocaleString('pt-BR');
 function serverAddress(s) {
-  if (s.host_kind === 'falix') return s.address || 'endereço na Falix (veja Rede)';
+  // endereço real p/ jogadores: manual > túnel playit > máquina pública.
+  // Nunca o domínio do painel (não é o servidor do jogo).
+  if (s.effective_address) return s.effective_address;
+  if (s.public_address_manual) return s.public_address_manual;
   const node = state.nodes.find(n => n.id === s.node_id);
-  const host = node?.public_address || location.hostname;
-  return s.port ? `${host}:${s.port}` : 'sem porta ainda';
+  if (node?.playit_address) return node.playit_address;
+  if (s.playit?.address) return s.playit.address;
+  if (node?.public_address && s.port) return `${node.public_address}:${s.port}`;
+  if (s.host_kind === 'falix') return s.address || 'endereço na Falix (veja Rede)';
+  return 'aguardando túnel playit / endereço público';
+}
+function playitHtml(pl) {
+  if (!pl) return '';
+  if (pl.address) return `<p class="small">Túnel playit: <strong class="mono">${esc(pl.address)}</strong>
+    <button class="copy-btn" data-copy="${esc(pl.address)}">${I.copy}</button></p>`;
+  if (pl.claimUrl) return `<p class="small">playit aguardando resgate:
+    <a class="btn small primary" href="${esc(pl.claimUrl)}" target="_blank" rel="noopener">Resgatar agente playit</a></p>`;
+  if (pl.running) return '<p class="small muted">playit rodando — aguardando túnel (crie em playit.gg → Tunnels → TCP).</p>';
+  return '<p class="small muted">playit desligado nesta máquina.</p>';
+}
+function bindCopyButtons(root = document) {
+  $$('[data-copy]', root).forEach(b => b.onclick = () => copyText(b.dataset.copy));
 }
 function coverHtml(s) {
   const initials = (s.game || 'NX').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
@@ -298,7 +316,8 @@ async function viewMachines() {
         <p class="small"><strong>${n.servers}/${n.max_servers || 5} servidores</strong> nesta máquina
           ${n.full ? '<span class="badge warn">lotada — limite de 5 atingido</span>'
                    : `<span class="badge ok">${n.slotsFree} vaga(s) livre(s)</span>`}</p>
-        <p class="small muted">Portas ${n.port_start}–${n.port_end}${n.public_address ? ' · ' + esc(n.public_address) : ''}${n.playit ? ' · playit.gg detectado' : ''}</p>
+        <p class="small muted">Portas ${n.port_start}–${n.port_end}${n.public_address ? ' · ' + esc(n.public_address) : ''}</p>
+        ${playitHtml({ running: !!n.playit_running, status: n.playit_status, claimUrl: n.playit_claim_url, address: n.playit_address })}
         <p class="small muted">Limites: ${esc(n.limits_mode || '—')}</p>
       </div>`).join('') || '<div class="card empty">Nenhuma máquina parceira cadastrada ainda.</div>'}
     </div>
@@ -321,7 +340,7 @@ async function viewMachines() {
         ${state.user.role === 'admin' ? '<button class="btn small primary" id="add-node">Cadastrar máquina parceira</button>' : ''}
       </div>
     </section>`);
-  bindTopbar();
+  bindTopbar(); bindCopyButtons();
   $('#goto-settings').onclick = () => go('settings');
   const add = $('#add-node');
   if (add) add.onclick = () => nodeFormModal();
@@ -1069,21 +1088,47 @@ async function tabSchedules(s) {
 }
 async function tabNetwork(s) {
   const node = state.nodes.find(n => n.id === s.node_id);
+  const pl = s.playit || (node ? { running: !!node.playit_running, status: node.playit_status,
+    claimUrl: node.playit_claim_url, address: node.playit_address } : null);
+  const addr = serverAddress(s);
+  const hasAddr = !!s.effective_address;
   $('#tab-body').innerHTML = `<section class="card"><h2>Rede</h2>
+    <p class="small muted" style="margin-bottom:6px">Endereço para os jogadores entrarem:</p>
+    <p class="mono" style="font-size:1.35rem;font-weight:700;margin:0 0 12px">${esc(addr)}
+      ${hasAddr ? `<button class="btn small primary" id="net-copy">${I.copy} Copiar endereço</button>` : ''}</p>
+    ${playitHtml(pl)}
     <table><tbody>
-      <tr><td class="muted">Endereço para os jogadores</td><td class="mono">${esc(serverAddress(s))}
-        <button class="copy-btn" id="net-copy">${I.copy}</button></td></tr>
-      <tr><td class="muted">Porta / protocolo</td><td>${s.port || '—'} / ${esc(s.protocol)}</td></tr>
+      <tr><td class="muted">Porta local / protocolo</td><td>${s.port || '—'} / ${esc(s.protocol)}</td></tr>
       <tr><td class="muted">Hospedagem</td><td>${esc(s.node_name || '—')}${s.region ? ' · ' + esc(s.region) : ''}</td></tr>
-      <tr><td class="muted">playit.gg</td><td>${node?.playit ? 'detectado na máquina — túnel disponível para entrar de fora do NAT'
-        : 'não detectado nesta máquina. Se ela está atrás de NAT (internet residencial), instale o playit.gg nela para os amigos entrarem sem abrir porta no roteador.'}</td></tr>
     </tbody></table>
+    <form id="net-manual" class="row" style="margin-top:16px">
+      <div class="field" style="flex:1;min-width:220px;margin:0">
+        <label>Endereço público manual (fallback, opcional)</label>
+        <input name="public_address_manual" value="${esc(s.public_address_manual || '')}"
+          placeholder="Ex.: meu-servidor.gl.at.ply.gg:25565"></div>
+      <button class="btn">Salvar endereço</button>
+    </form>
+    <p class="small muted">Sem túnel ainda? Rode o setup do playit na máquina
+      (<span class="mono">scripts/playit-setup.sh</span> do NexaNode), resgate o agente pelo
+      link que aparece aqui e crie o túnel TCP p/ <span class="mono">127.0.0.1:${s.port || 25565}</span>
+      em playit.gg → Tunnels. O endereço entra sozinho nesta tela.</p>
     <div class="row" style="margin-top:16px">
       <button class="btn" id="net-share">Copiar convite para amigos</button>
     </div></section>`;
-  $('#net-copy').onclick = () => copyText(serverAddress(s));
+  bindCopyButtons();
+  const copyBtn = $('#net-copy');
+  if (copyBtn) copyBtn.onclick = () => copyText(addr);
   $('#net-share').onclick = () => copyText(
-    `Bora jogar? Servidor "${s.name}" (${s.template_name}) no NexaHost: ${serverAddress(s)}`, 'Convite copiado!');
+    `Bora jogar? Servidor "${s.name}" (${s.template_name}) no NexaHost: ${addr}`, 'Convite copiado!');
+  $('#net-manual').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api(`/api/servers/${s.id}`, { method: 'PATCH',
+        body: Object.fromEntries(new FormData(e.target)) });
+      toast('Endereço manual salvo.'); go('server', s.id, 'rede');
+      return r;
+    } catch (err) { toast(err.message, true); }
+  };
 }
 async function tabMembers(s, role) {
   const { owner, members } = await api(`/api/servers/${s.id}/members`);
