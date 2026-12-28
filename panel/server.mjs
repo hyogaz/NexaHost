@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS nodes(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_ha
 CREATE TABLE IF NOT EXISTS servers(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,
  template_id TEXT NOT NULL,version TEXT NOT NULL DEFAULT 'latest',status TEXT NOT NULL DEFAULT 'offline',
  host_kind TEXT NOT NULL DEFAULT 'nexanode',node_id TEXT,external_id TEXT,ram_mb INTEGER NOT NULL DEFAULT 1024,
- cpu_percent INTEGER NOT NULL DEFAULT 100,disk_mb INTEGER NOT NULL DEFAULT 5120,max_players INTEGER NOT NULL DEFAULT 20,
+ cpu_percent INTEGER NOT NULL DEFAULT 100,disk_mb INTEGER NOT NULL DEFAULT 5120,max_players INTEGER NOT NULL DEFAULT 20,world_size INTEGER NOT NULL DEFAULT 3,
  port INTEGER,address TEXT DEFAULT '',region TEXT DEFAULT '',idle_minutes INTEGER NOT NULL DEFAULT 10,
  install_progress INTEGER DEFAULT 0,error TEXT DEFAULT '',players_online INTEGER DEFAULT 0,
  last_players_at INTEGER DEFAULT 0,queue_since INTEGER DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
@@ -77,6 +77,7 @@ CREATE INDEX IF NOT EXISTS idx_console_server ON console_lines(server_id,id);`);
 try { db.exec('ALTER TABLE servers ADD COLUMN external_job TEXT'); } catch {}
 try { db.exec('ALTER TABLE nodes ADD COLUMN max_servers INTEGER NOT NULL DEFAULT 5'); } catch {}
 try { db.exec('ALTER TABLE backups ADD COLUMN external_id TEXT'); } catch {}
+try { db.exec('ALTER TABLE servers ADD COLUMN world_size INTEGER NOT NULL DEFAULT 3'); } catch {}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_metrics_server ON metrics(server_id,ts);
 CREATE INDEX IF NOT EXISTS idx_commands_node ON commands(node_id,status);`);
@@ -235,10 +236,13 @@ function enqueueWait(nodeId, serverId, type, payload = {}, timeoutMs = 20000) {
     waiters.set(id, { resolve, reject, timer });
   });
 }
+// Terraria: 1=pequeno, 2=médio, 3=grande (autocreate). Padrão grande.
+const worldSizeOf = v => [1, 2, 3].includes(+v) ? +v : 3;
 function templatePayload(s) {
   const t = templates.get(s.template_id);
   return { serverId: s.id, name: s.name, template: t, version: s.version, ramMb: s.ram_mb,
-    cpuPercent: s.cpu_percent, diskMb: s.disk_mb, maxPlayers: s.max_players, port: s.port };
+    cpuPercent: s.cpu_percent, diskMb: s.disk_mb, maxPlayers: s.max_players,
+    worldSize: worldSizeOf(s.world_size), port: s.port };
 }
 async function nodeCommand(s, type, payload = {}, wait = false, timeoutMs) {
   if (!s.node_id) throw new Error('Servidor sem máquina hospedeira.');
@@ -723,6 +727,7 @@ route('POST', '/api/servers', async (req, res) => {
     cpu_percent: Math.min(Math.max(+b.cpuPercent || 100, 10), 800),
     disk_mb: Math.min(Math.max(+b.diskMb || 5120, 512), 1048576),
     max_players: Math.min(Math.max(+b.maxPlayers || 20, 1), 1000),
+    world_size: worldSizeOf(b.worldSize),
     idle_minutes: Math.min(Math.max(Number.isFinite(+b.idleMinutes) ? +b.idleMinutes : 10, 0), 1440),
     region: (b.region || '').slice(0, 60) };
 
@@ -745,11 +750,11 @@ route('POST', '/api/servers', async (req, res) => {
       const job = await falixCall(u.id, 'POST', '/servers', body);
       const ext = job.server?.id ? String(job.server.id) : null;
       run(`INSERT INTO servers(id,owner_id,name,template_id,version,status,host_kind,external_id,external_job,address,ram_mb,
-        cpu_percent,disk_mb,max_players,region,idle_minutes,created_at,updated_at)
-        VALUES(?,?,?,?,?,'instalando','falix',?,?,?,?,?,?,?,?,?,?,?)`,
+        cpu_percent,disk_mb,max_players,world_size,region,idle_minutes,created_at,updated_at)
+        VALUES(?,?,?,?,?,'instalando','falix',?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, u.id, base.name, t.id, base.version, ext, job.job_id || null,
         falixAddress(job.server), 3072, base.cpu_percent,
-        10240, base.max_players, 'Alemanha (Falix)', base.idle_minutes, now(), now());
+        10240, base.max_players, base.world_size, 'Alemanha (Falix)', base.idle_minutes, now(), now());
       logActivity(u.id, id, 'criou servidor', `${t.name} na Falix (${app.name})`);
       return json(res, 201, { server: pubServer(q('SELECT * FROM servers WHERE id=?', id)) });
     } catch (e) { return err(res, 502, `Falix: ${e.message}`); }
@@ -771,10 +776,10 @@ route('POST', '/api/servers', async (req, res) => {
   const port = node ? allocPort(node) : null;
   const status = !node ? 'aguardando_maquina' : t.status === 'manual' ? 'manual_pendente' : 'instalando';
   run(`INSERT INTO servers(id,owner_id,name,template_id,version,status,host_kind,node_id,ram_mb,cpu_percent,
-    disk_mb,max_players,port,region,idle_minutes,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,'nexanode',?,?,?,?,?,?,?,?,?,?)`,
+    disk_mb,max_players,world_size,port,region,idle_minutes,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,'nexanode',?,?,?,?,?,?,?,?,?,?,?)`,
     id, u.id, base.name, t.id, base.version, status, node?.id || null, ramMb, base.cpu_percent,
-    base.disk_mb, base.max_players, port, node?.region || base.region, base.idle_minutes, now(), now());
+    base.disk_mb, base.max_players, base.world_size, port, node?.region || base.region, base.idle_minutes, now(), now());
   const s = q('SELECT * FROM servers WHERE id=?', id);
   if (node && t.status !== 'manual') {
     enqueue(node.id, id, 'install', templatePayload(s));
@@ -815,7 +820,8 @@ route('PATCH', '/api/servers/:id', async (req, res, p) => {
   const acc = needServer(req, res, p.id, true); if (!acc) return;
   const b = await readJson(req);
   const fields = { name: v => String(v).slice(0, 60), ram_mb: v => +v, cpu_percent: v => +v,
-    disk_mb: v => +v, max_players: v => +v, idle_minutes: v => +v, version: v => String(v).slice(0, 40) };
+    disk_mb: v => +v, max_players: v => +v, world_size: v => worldSizeOf(v),
+    idle_minutes: v => +v, version: v => String(v).slice(0, 40) };
   const sets = [], vals = [];
   for (const [k, fn] of Object.entries(fields)) if (b[k] !== undefined) { sets.push(`${k}=?`); vals.push(fn(b[k])); }
   if (sets.length) run(`UPDATE servers SET ${sets.join(',')},updated_at=? WHERE id=?`, ...vals, now(), p.id);
