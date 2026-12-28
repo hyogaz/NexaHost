@@ -83,6 +83,11 @@ for (const col of ['playit_running INTEGER DEFAULT 0', "playit_status TEXT DEFAU
   "playit_claim_url TEXT DEFAULT ''", "playit_address TEXT DEFAULT ''"])
   try { db.exec(`ALTER TABLE nodes ADD COLUMN ${col}`); } catch {}
 try { db.exec("ALTER TABLE servers ADD COLUMN public_address_manual TEXT DEFAULT ''"); } catch {}
+// Terraria: opções do mundo (padrões do Senhor: grande, semente aleatória
+// gerada, Corrupção, Clássico). evil: 0=aleatório, 1=Corrupção, 2=Carmesim.
+for (const col of ["world_seed TEXT DEFAULT ''", 'world_evil INTEGER NOT NULL DEFAULT 1',
+  'world_difficulty INTEGER NOT NULL DEFAULT 0'])
+  try { db.exec(`ALTER TABLE servers ADD COLUMN ${col}`); } catch {}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_metrics_server ON metrics(server_id,ts);
 CREATE INDEX IF NOT EXISTS idx_commands_node ON commands(node_id,status);`);
@@ -206,11 +211,11 @@ function pubServer(s) {
   const t = templates.get(s.template_id);
   const node = s.node_id ? q(`SELECT name,region,public_address,playit,playit_running,playit_status,
     playit_claim_url,playit_address,last_seen FROM nodes WHERE id=?`, s.node_id) : null;
-  // endereço efetivo p/ jogadores: manual > túnel playit > endereço
+  // endereço efetivo p/ jogadores (IP principal): túnel playit > manual > endereço
   // público da máquina + porta. Sem nenhum = vazio (aguardando túnel),
   // nunca o domínio do painel.
   const effective = s.host_kind === 'falix' ? (s.address || '')
-    : (s.public_address_manual || node?.playit_address ||
+    : (node?.playit_address || s.public_address_manual ||
        (node?.public_address && s.port ? `${node.public_address}:${s.port}` : ''));
   let queuePosition = null;
   if (s.status === 'na_fila' && s.node_id)
@@ -258,11 +263,19 @@ function enqueueWait(nodeId, serverId, type, payload = {}, timeoutMs = 20000) {
 }
 // Terraria: 1=pequeno, 2=médio, 3=grande (autocreate). Padrão grande.
 const worldSizeOf = v => [1, 2, 3].includes(+v) ? +v : 3;
+const worldEvilOf = v => [0, 1, 2].includes(+v) ? +v : 1; // padrão Corrupção
+const worldDifficultyOf = v => [0, 1, 2, 3].includes(+v) ? +v : 0; // padrão Clássico
+// Semente: texto curto sem quebra de linha (nunca injeta no serverconfig).
+// Vazia = aleatória: gera identificador numérico e guarda (editável depois).
+const worldSeedOf = v => String(v ?? '').replace(/[\r\n=]/g, ' ').trim().slice(0, 40);
+const randomSeed = () => String(Math.floor(Math.random() * 2147483647));
 function templatePayload(s) {
   const t = templates.get(s.template_id);
   return { serverId: s.id, name: s.name, template: t, version: s.version, ramMb: s.ram_mb,
     cpuPercent: s.cpu_percent, diskMb: s.disk_mb, maxPlayers: s.max_players,
-    worldSize: worldSizeOf(s.world_size), port: s.port };
+    worldSize: worldSizeOf(s.world_size), worldSeed: worldSeedOf(s.world_seed),
+    worldEvil: worldEvilOf(s.world_evil), worldDifficulty: worldDifficultyOf(s.world_difficulty),
+    port: s.port };
 }
 async function nodeCommand(s, type, payload = {}, wait = false, timeoutMs) {
   if (!s.node_id) throw new Error('Servidor sem máquina hospedeira.');
@@ -748,6 +761,8 @@ route('POST', '/api/servers', async (req, res) => {
     disk_mb: Math.min(Math.max(+b.diskMb || 5120, 512), 1048576),
     max_players: Math.min(Math.max(+b.maxPlayers || 20, 1), 1000),
     world_size: worldSizeOf(b.worldSize),
+    world_seed: worldSeedOf(b.worldSeed) || randomSeed(),
+    world_evil: worldEvilOf(b.worldEvil), world_difficulty: worldDifficultyOf(b.worldDifficulty),
     idle_minutes: Math.min(Math.max(Number.isFinite(+b.idleMinutes) ? +b.idleMinutes : 10, 0), 1440),
     region: (b.region || '').slice(0, 60) };
 
@@ -770,11 +785,11 @@ route('POST', '/api/servers', async (req, res) => {
       const job = await falixCall(u.id, 'POST', '/servers', body);
       const ext = job.server?.id ? String(job.server.id) : null;
       run(`INSERT INTO servers(id,owner_id,name,template_id,version,status,host_kind,external_id,external_job,address,ram_mb,
-        cpu_percent,disk_mb,max_players,world_size,region,idle_minutes,created_at,updated_at)
-        VALUES(?,?,?,?,?,'instalando','falix',?,?,?,?,?,?,?,?,?,?,?,?)`,
+        cpu_percent,disk_mb,max_players,world_size,world_seed,world_evil,world_difficulty,region,idle_minutes,created_at,updated_at)
+        VALUES(?,?,?,?,?,'instalando','falix',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, u.id, base.name, t.id, base.version, ext, job.job_id || null,
         falixAddress(job.server), 3072, base.cpu_percent,
-        10240, base.max_players, base.world_size, 'Alemanha (Falix)', base.idle_minutes, now(), now());
+        10240, base.max_players, base.world_size, base.world_seed, base.world_evil, base.world_difficulty, 'Alemanha (Falix)', base.idle_minutes, now(), now());
       logActivity(u.id, id, 'criou servidor', `${t.name} na Falix (${app.name})`);
       return json(res, 201, { server: pubServer(q('SELECT * FROM servers WHERE id=?', id)) });
     } catch (e) { return err(res, 502, `Falix: ${e.message}`); }
@@ -796,10 +811,10 @@ route('POST', '/api/servers', async (req, res) => {
   const port = node ? allocPort(node) : null;
   const status = !node ? 'aguardando_maquina' : t.status === 'manual' ? 'manual_pendente' : 'instalando';
   run(`INSERT INTO servers(id,owner_id,name,template_id,version,status,host_kind,node_id,ram_mb,cpu_percent,
-    disk_mb,max_players,world_size,port,region,idle_minutes,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,'nexanode',?,?,?,?,?,?,?,?,?,?,?)`,
+    disk_mb,max_players,world_size,world_seed,world_evil,world_difficulty,port,region,idle_minutes,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,'nexanode',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     id, u.id, base.name, t.id, base.version, status, node?.id || null, ramMb, base.cpu_percent,
-    base.disk_mb, base.max_players, base.world_size, port, node?.region || base.region, base.idle_minutes, now(), now());
+    base.disk_mb, base.max_players, base.world_size, base.world_seed, base.world_evil, base.world_difficulty, port, node?.region || base.region, base.idle_minutes, now(), now());
   const s = q('SELECT * FROM servers WHERE id=?', id);
   if (node && t.status !== 'manual') {
     enqueue(node.id, id, 'install', templatePayload(s));
@@ -840,7 +855,8 @@ route('PATCH', '/api/servers/:id', async (req, res, p) => {
   const acc = needServer(req, res, p.id, true); if (!acc) return;
   const b = await readJson(req);
   const fields = { name: v => String(v).slice(0, 60), ram_mb: v => +v, cpu_percent: v => +v,
-    disk_mb: v => +v, max_players: v => +v, world_size: v => worldSizeOf(v),
+    disk_mb: v => +v, max_players: v => +v, world_size: v => worldSizeOf(v), world_seed: v => worldSeedOf(v) || randomSeed(),
+    world_evil: v => worldEvilOf(v), world_difficulty: v => worldDifficultyOf(v),
     idle_minutes: v => +v, version: v => String(v).slice(0, 40),
     public_address_manual: v => manualAddressOf(v) };
   const sets = [], vals = [];
