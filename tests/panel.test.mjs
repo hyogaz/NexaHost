@@ -88,3 +88,49 @@ test('Terraria: tamanho do mundo 1/2/3, padrão grande, troca nas configuraçõe
   assert.equal(patch.status, 200);
   assert.equal(patch.data.server.world_size, 2);
 });
+test('playit: heartbeat guarda claim/endereço, servidor expõe endereço efetivo e manual', async () => {
+  await call('POST', '/api/auth/login', { email: 'teste@nexa.dev', password: 'senha12345' });
+  const nodeRes = await call('POST', '/api/nodes', { name: 'pcmachine-teste', region: 'Virginia' });
+  assert.equal(nodeRes.status, 201);
+  const token = nodeRes.data.token;
+  const hb = body => fetch(BASE + '/api/node/heartbeat', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify(body) });
+  // aguardando claim
+  let r = await hb({ arch: 'amd64', maxServers: 5, playit: { running: true,
+    status: 'aguardando_claim', claimUrl: 'https://playit.gg/claim/TESTE123' } });
+  assert.equal(r.status, 200);
+  let nodes = (await call('GET', '/api/nodes')).data.nodes;
+  let node = nodes.find(n => n.name === 'pcmachine-teste');
+  assert.equal(node.playit_status, 'aguardando_claim');
+  assert.equal(node.playit_claim_url, 'https://playit.gg/claim/TESTE123');
+  // túnel ativo + tentativa de injetar claim/endereço inválidos é barrada
+  r = await hb({ arch: 'amd64', maxServers: 5, playit: { running: true, status: 'tunel_ativo',
+    claimUrl: 'https://evil.example/claim/x', address: 'terraria-teste.gl.at.ply.gg:25565' } });
+  assert.equal(r.status, 200);
+  nodes = (await call('GET', '/api/nodes')).data.nodes;
+  node = nodes.find(n => n.name === 'pcmachine-teste');
+  assert.equal(node.playit_address, 'terraria-teste.gl.at.ply.gg:25565');
+  assert.equal(node.playit_claim_url, '');
+  // servidor nesta máquina expõe o endereço do túnel (máquina nova p/
+  // não esbarrar no limite de 5 já preenchido pelos aguardando acima)
+  const node2Res = await call('POST', '/api/nodes', { name: 'pcmachine-teste-2', region: 'Virginia' });
+  const srv = await call('POST', '/api/servers',
+    { name: 'Terraria playit', templateId: 'terraria', ramMb: 1024, nodeId: node2Res.data.node.id });
+  assert.equal(srv.status, 201, JSON.stringify(srv.data));
+  const hb2 = await fetch(BASE + '/api/node/heartbeat', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + node2Res.data.token },
+    body: JSON.stringify({ arch: 'amd64', maxServers: 5, playit: { running: true,
+      status: 'tunel_ativo', address: 'terraria-teste.gl.at.ply.gg:25565' } }) });
+  assert.equal(hb2.status, 200);
+  const got = await call('GET', '/api/servers/' + srv.data.server.id);
+  assert.equal(got.data.server.effective_address, 'terraria-teste.gl.at.ply.gg:25565');
+  assert.equal(got.data.server.playit.address, 'terraria-teste.gl.at.ply.gg:25565');
+  // fallback manual editável vence o túnel; inválido é limpo
+  const patch = await call('PATCH', '/api/servers/' + srv.data.server.id,
+    { public_address_manual: 'meu.gl.at.ply.gg:12345' });
+  assert.equal(patch.data.server.effective_address, 'meu.gl.at.ply.gg:12345');
+  const bad = await call('PATCH', '/api/servers/' + srv.data.server.id,
+    { public_address_manual: 'javascript:alert(1)' });
+  assert.equal(bad.data.server.public_address_manual, '');
+});
