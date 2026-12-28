@@ -100,7 +100,7 @@ input[type=range]{accent-color:var(--purple);padding:0;border:0;background:none}
 .seg button.sel{background:var(--grad);color:#fff}
 
 /* ---------- servidor ---------- */
-.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin:20px 0 18px;padding-bottom:0;scrollbar-width:none}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--border);margin:20px 0 18px;padding-bottom:0}
 .tabs::-webkit-scrollbar{display:none}
 .tab{border:0;background:none;color:var(--muted);padding:10px 13px;font-weight:600;white-space:nowrap;border-bottom:2px solid transparent}
 .tab:hover{color:var(--text)} .tab.active{color:#fff;border-bottom-color:var(--purple)}

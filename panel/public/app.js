@@ -55,13 +55,13 @@ const templateStatus = t => t.status === 'funcional' ? '<span class="badge ok">F
 const fmtMb = mb => mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
 const fmtDate = ts => new Date(ts).toLocaleString('pt-BR');
 function serverAddress(s) {
-  // endereço real p/ jogadores: manual > túnel playit > máquina pública.
+  // IP principal p/ jogadores: túnel playit > manual > máquina pública.
   // Nunca o domínio do painel (não é o servidor do jogo).
   if (s.effective_address) return s.effective_address;
-  if (s.public_address_manual) return s.public_address_manual;
   const node = state.nodes.find(n => n.id === s.node_id);
   if (node?.playit_address) return node.playit_address;
   if (s.playit?.address) return s.playit.address;
+  if (s.public_address_manual) return s.public_address_manual;
   if (node?.public_address && s.port) return `${node.public_address}:${s.port}`;
   if (s.host_kind === 'falix') return s.address || 'endereço na Falix (veja Rede)';
   return 'aguardando túnel playit / endereço público';
@@ -534,13 +534,9 @@ async function openCreateDrawer() {
           <p class="small muted">latest = mais recente estável</p></div>
         <div class="field" style="flex:1"><label>Jogadores</label><input id="c-players" type="number" value="20" min="1" max="1000"></div>
       </div>
-      <div class="field" id="c-world-wrap" style="display:none"><label>Tamanho do mundo (Terraria)</label>
-        <select id="c-world">
-          <option value="3" selected>Grande</option>
-          <option value="2">Médio</option>
-          <option value="1">Pequeno</option>
-        </select>
-        <p class="small muted">Vale para o mundo novo, gerado na primeira abertura.</p></div>
+      <div id="c-world-wrap" style="display:none"><label style="font-weight:600">Mundo do Terraria</label>
+        ${terrariaWorldFields('c')}
+        <p class="small muted">Padrão: Grande, Corrupção, Clássico e semente aleatória. Vale para o mundo novo, gerado na primeira abertura.</p></div>
       <div class="field"><label>Memória RAM: <strong id="c-ram-label">2 GB</strong></label>
         <input type="range" id="c-ram" min="512" max="8192" step="512" value="2048"></div>
       <details><summary style="cursor:pointer;color:var(--muted);font-weight:600;margin-bottom:12px">Configurações avançadas</summary>
@@ -602,6 +598,7 @@ async function openCreateDrawer() {
         name: $('#c-name').value, templateId: sel.id, version: $('#c-version').value || 'latest',
         ramMb: +$('#c-ram').value, cpuPercent: +$('#c-cpu').value, diskMb: +$('#c-disk').value,
         maxPlayers: +$('#c-players').value, worldSize: +$('#c-world').value,
+        worldSeed: $('#c-seed').value, worldEvil: +$('#c-evil').value, worldDifficulty: +$('#c-difficulty').value,
         region: $('#c-region').value, idleMinutes: +$('#c-idle').value,
         hostKind, eulaAccepted: $('#c-eula').checked, nodeId: hostKind === 'nexanode' ? $('#c-node').value || undefined : undefined } });
       close();
@@ -696,10 +693,34 @@ async function viewAdmin() {
 }
 
 /* ---------------- página do servidor ---------------- */
-const TABS = [['visao', 'Visão geral'], ['console', 'Console'], ['arquivos', 'Arquivos'],
+// Rede logo após Visão geral: com 13 abas em overflow-x sem scrollbar,
+// ela ficava fora da tela (desktop e mobile) e o Senhor não a via.
+const TABS = [['visao', 'Visão geral'], ['rede', 'Rede'], ['console', 'Console'], ['arquivos', 'Arquivos'],
   ['jogadores', 'Jogadores'], ['plugins', 'Plugins'], ['mods', 'Mods'], ['modpacks', 'Modpacks'],
   ['mundos', 'Mundos'], ['backups', 'Backups'], ['agendamentos', 'Agendamentos'],
-  ['rede', 'Rede'], ['permissoes', 'Permissões'], ['config', 'Configurações']];
+  ['permissoes', 'Permissões'], ['config', 'Configurações']];
+const terrariaWorldFields = (p, s = {}) => `
+  <div class="row">
+    <div class="field" style="flex:1;min-width:140px"><label>Tamanho do mundo</label>
+      <select id="${p}-world" name="world_size">
+        <option value="3" ${(+s.world_size || 3) === 3 ? 'selected' : ''}>Grande</option>
+        <option value="2" ${+s.world_size === 2 ? 'selected' : ''}>Médio</option>
+        <option value="1" ${+s.world_size === 1 ? 'selected' : ''}>Pequeno</option></select></div>
+    <div class="field" style="flex:1;min-width:140px"><label>Mal do mundo</label>
+      <select id="${p}-evil" name="world_evil">
+        <option value="1" ${(s.world_evil ?? 1) == 1 ? 'selected' : ''}>Corrupção</option>
+        <option value="2" ${s.world_evil == 2 ? 'selected' : ''}>Carmesim</option>
+        <option value="0" ${s.world_evil == 0 ? 'selected' : ''}>Aleatório</option></select></div>
+    <div class="field" style="flex:1;min-width:140px"><label>Dificuldade</label>
+      <select id="${p}-difficulty" name="world_difficulty">
+        <option value="0" ${(s.world_difficulty ?? 0) == 0 ? 'selected' : ''}>Clássico</option>
+        <option value="1" ${s.world_difficulty == 1 ? 'selected' : ''}>Especialista</option>
+        <option value="2" ${s.world_difficulty == 2 ? 'selected' : ''}>Mestre</option>
+        <option value="3" ${s.world_difficulty == 3 ? 'selected' : ''}>Jornada</option></select></div>
+  </div>
+  <div class="field"><label>Semente do mundo (vazio = aleatória)</label>
+    <input id="${p}-seed" name="world_seed" value="${esc(s.world_seed || '')}" maxlength="40"
+      placeholder="Aleatória (gerada ao criar)"></div>`;
 let currentServer = null;
 function refreshServerHeader(s) {
   currentServer = s;
@@ -714,7 +735,8 @@ function serverHeaderHtml(s) {
     <div style="flex:1;min-width:220px">
       <h1 style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${esc(s.name)} ${statusBadge(s)}</h1>
       <p class="muted small">${esc(s.game)} · ${esc(s.template_name)} ${esc(s.version)} · ${esc(s.node_name || 'sem máquina')}${s.region ? ' · ' + esc(s.region) : ''}</p>
-      <span class="addr" style="font-size:15px">${esc(addr)}
+      <span class="small muted">IP para entrar${s.playit?.address || s.effective_address?.includes('ply.gg') ? ' (playit)' : ''}:</span>
+      <span class="addr" style="font-size:16px;font-weight:700">${esc(addr)}
         <button class="copy-btn" id="copy-addr" title="Copiar endereço">${I.copy}</button></span>
       ${s.status === 'instalando' ? `<div class="progress" style="margin-top:10px;max-width:420px"><i style="width:${s.install_progress || 0}%"></i></div>
         <p class="small muted">Instalando… ${s.install_progress || 0}%</p>` : ''}
@@ -1177,14 +1199,8 @@ async function tabConfig(s, role) {
         <div class="field" style="flex:1"><label>Jogadores</label><input name="max_players" type="number" value="${s.max_players}" min="1"></div>
         <div class="field" style="flex:1"><label>Desligar sem jogadores (min)</label><input name="idle_minutes" type="number" value="${s.idle_minutes}" min="0"></div>
       </div>
-      ${s.game === 'Terraria' ? `<div class="row"><div class="field" style="flex:1"><label>Tamanho do mundo (Terraria)</label>
-        <select name="world_size">
-          <option value="3" ${(+s.world_size || 3) === 3 ? 'selected' : ''}>Grande</option>
-          <option value="2" ${+s.world_size === 2 ? 'selected' : ''}>Médio</option>
-          <option value="1" ${+s.world_size === 1 ? 'selected' : ''}>Pequeno</option>
-        </select>
-        <p class="small muted">Vale para o próximo mundo gerado. Se já existe um mundo, ele <strong>não</strong> muda de tamanho nem é apagado: para trocar o tamanho, apague o mundo atual (aba Arquivos, pasta worlds) e reinicie o servidor.</p>
-      </div></div>` : ''}
+      ${s.game === 'Terraria' ? `<h3 style="margin:14px 0 8px">Mundo do Terraria</h3>${terrariaWorldFields('cfg', s)}
+        <p class="small muted">Opções valem para o <strong>próximo mundo gerado</strong>. Se já existe um mundo, ele <strong>não</strong> muda nem é apagado automaticamente: para aplicar, apague o mundo atual (aba Arquivos, pasta <span class="mono">worlds</span>) e reinicie o servidor. Semente vazia gera uma aleatória nova.</p>` : ''}
       <p class="small muted">Mudanças de RAM/CPU valem na próxima inicialização. Trocar a versão exige reinstalar.</p>
       <button class="btn primary" style="margin-top:12px">Salvar</button>
     </form></section>
@@ -1198,7 +1214,7 @@ async function tabConfig(s, role) {
   $('#cfg-form').onsubmit = async e => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    for (const k of ['ram_mb', 'cpu_percent', 'disk_mb', 'max_players', 'idle_minutes', 'world_size']) if (fd[k] !== undefined) fd[k] = +fd[k];
+    for (const k of ['ram_mb', 'cpu_percent', 'disk_mb', 'max_players', 'idle_minutes', 'world_size', 'world_evil', 'world_difficulty']) if (fd[k] !== undefined) fd[k] = +fd[k];
     try { const r = await api(`/api/servers/${s.id}`, { method: 'PATCH', body: fd });
       currentServer = r.server; refreshServerHeader(r.server); toast('Configurações salvas.'); }
     catch (err) { toast(err.message, true); }
