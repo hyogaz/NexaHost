@@ -78,6 +78,11 @@ try { db.exec('ALTER TABLE servers ADD COLUMN external_job TEXT'); } catch {}
 try { db.exec('ALTER TABLE nodes ADD COLUMN max_servers INTEGER NOT NULL DEFAULT 5'); } catch {}
 try { db.exec('ALTER TABLE backups ADD COLUMN external_id TEXT'); } catch {}
 try { db.exec('ALTER TABLE servers ADD COLUMN world_size INTEGER NOT NULL DEFAULT 3'); } catch {}
+// playit: estado reportado pelo NexaNode (nunca o secret do agente)
+for (const col of ['playit_running INTEGER DEFAULT 0', "playit_status TEXT DEFAULT ''",
+  "playit_claim_url TEXT DEFAULT ''", "playit_address TEXT DEFAULT ''"])
+  try { db.exec(`ALTER TABLE nodes ADD COLUMN ${col}`); } catch {}
+try { db.exec("ALTER TABLE servers ADD COLUMN public_address_manual TEXT DEFAULT ''"); } catch {}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_metrics_server ON metrics(server_id,ts);
 CREATE INDEX IF NOT EXISTS idx_commands_node ON commands(node_id,status);`);
@@ -192,9 +197,21 @@ function serverAccess(user, serverId) {
   const m = q('SELECT role FROM members WHERE server_id=? AND user_id=?', serverId, user.id);
   return m ? { server: s, role: m.role } : null;
 }
+// playit: só aceita claim/endereço nos formatos reais; nada inventado,
+// nenhum secret do agente passa por aqui.
+const playitClaimOf = v => /^https:\/\/playit\.gg\/claim\/[A-Za-z0-9-]+$/.test(String(v || '')) ? String(v) : '';
+const playitAddressOf = v => /^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.(ply\.gg|joinmc\.link)(:\d{2,5})?$/i.test(String(v || '')) ? String(v).toLowerCase() : '';
+const manualAddressOf = v => /^[A-Za-z0-9][A-Za-z0-9.-]*(:\d{2,5})?$/.test(String(v || '').trim()) ? String(v).trim().slice(0, 160) : '';
 function pubServer(s) {
   const t = templates.get(s.template_id);
-  const node = s.node_id ? q('SELECT name,region,public_address,playit,last_seen FROM nodes WHERE id=?', s.node_id) : null;
+  const node = s.node_id ? q(`SELECT name,region,public_address,playit,playit_running,playit_status,
+    playit_claim_url,playit_address,last_seen FROM nodes WHERE id=?`, s.node_id) : null;
+  // endereço efetivo p/ jogadores: manual > túnel playit > endereço
+  // público da máquina + porta. Sem nenhum = vazio (aguardando túnel),
+  // nunca o domínio do painel.
+  const effective = s.host_kind === 'falix' ? (s.address || '')
+    : (s.public_address_manual || node?.playit_address ||
+       (node?.public_address && s.port ? `${node.public_address}:${s.port}` : ''));
   let queuePosition = null;
   if (s.status === 'na_fila' && s.node_id)
     queuePosition = 1 + q("SELECT COUNT(*) c FROM servers WHERE node_id=? AND status='na_fila' AND queue_since<?",
@@ -202,6 +219,9 @@ function pubServer(s) {
   return { ...s, template_name: t?.name || s.template_id, game: t?.game || '', template_status: t?.status || '',
     protocol: t?.protocol || 'tcp', node_name: node?.name || (s.host_kind === 'falix' ? 'Falix (sua conta)' : null),
     node_online: node ? now() - node.last_seen < 90000 : s.host_kind === 'falix',
+    effective_address: effective,
+    playit: node ? { running: !!node.playit_running, status: node.playit_status || '',
+      claimUrl: node.playit_claim_url || '', address: node.playit_address || '' } : null,
     queue_position: queuePosition };
 }
 function setStatus(serverId, status, extra = {}) {
@@ -821,7 +841,8 @@ route('PATCH', '/api/servers/:id', async (req, res, p) => {
   const b = await readJson(req);
   const fields = { name: v => String(v).slice(0, 60), ram_mb: v => +v, cpu_percent: v => +v,
     disk_mb: v => +v, max_players: v => +v, world_size: v => worldSizeOf(v),
-    idle_minutes: v => +v, version: v => String(v).slice(0, 40) };
+    idle_minutes: v => +v, version: v => String(v).slice(0, 40),
+    public_address_manual: v => manualAddressOf(v) };
   const sets = [], vals = [];
   for (const [k, fn] of Object.entries(fields)) if (b[k] !== undefined) { sets.push(`${k}=?`); vals.push(fn(b[k])); }
   if (sets.length) run(`UPDATE servers SET ${sets.join(',')},updated_at=? WHERE id=?`, ...vals, now(), p.id);
@@ -1199,7 +1220,9 @@ route('DELETE', '/api/servers/:id/content/:cid', async (req, res, p) => {
 route('GET', '/api/nodes', async (req, res) => {
   const u = needUser(req, res); if (!u) return;
   json(res, 200, { maxServersPerMachine: MAX_SERVERS_PER_NODE,
-    nodes: qa('SELECT id,name,region,provider,arch,cpu_cores,ram_total_mb,disk_total_mb,port_start,port_end,public_address,playit,limits_mode,last_seen,max_servers FROM nodes ORDER BY created_at')
+    nodes: qa(`SELECT id,name,region,provider,arch,cpu_cores,ram_total_mb,disk_total_mb,port_start,port_end,
+      public_address,playit,playit_running,playit_status,playit_claim_url,playit_address,
+      limits_mode,last_seen,max_servers FROM nodes ORDER BY created_at`)
     .map(n => { const servers = nodeServerCount(n.id); const max = nodeMaxServers(n);
       return { ...n, max_servers: max, online: now() - n.last_seen < 90000, capacity: nodeCapacity(n.id),
         servers, slotsFree: Math.max(max - servers, 0), full: servers >= max }; }) });
@@ -1297,9 +1320,17 @@ route('POST', '/api/node/heartbeat', async (req, res) => {
   const b = await readJson(req);
   const reportedMax = +b.maxServers > 0
     ? Math.min(nodeMaxServers(node), +b.maxServers) : nodeMaxServers(node);
-  run(`UPDATE nodes SET last_seen=?,arch=?,cpu_cores=?,ram_total_mb=?,disk_total_mb=?,playit=?,limits_mode=?,max_servers=?
+  // playit: objeto {running,status,claimUrl,address} do NexaNode novo;
+  // booleano do antigo continua aceito. Claim/endereço validados aqui.
+  const pl = (b.playit && typeof b.playit === 'object') ? b.playit : null;
+  const plStatus = pl && ['desligado', 'aguardando_claim', 'aguardando_tunel', 'tunel_ativo'].includes(pl.status)
+    ? pl.status : (pl?.running ? 'aguardando_tunel' : '');
+  run(`UPDATE nodes SET last_seen=?,arch=?,cpu_cores=?,ram_total_mb=?,disk_total_mb=?,playit=?,
+    playit_running=?,playit_status=?,playit_claim_url=?,playit_address=?,limits_mode=?,max_servers=?
     WHERE id=?`, now(), b.arch || '', +b.cpuCores || 0, +b.ramTotalMb || 0, +b.diskTotalMb || 0,
-    b.playit ? 1 : 0, b.limitsMode || '', reportedMax, node.id);
+    (pl ? pl.running : b.playit) ? 1 : 0, pl?.running ? 1 : 0, plStatus,
+    playitClaimOf(pl?.claimUrl), playitAddressOf(pl?.address),
+    b.limitsMode || '', reportedMax, node.id);
   node.max_servers = reportedMax;
   // servidores aguardando máquina entram nesta, se couberem
   for (const s of qa("SELECT * FROM servers WHERE status='aguardando_maquina' AND host_kind='nexanode' ORDER BY created_at")) {
