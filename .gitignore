@@ -1,0 +1,9 @@
+.env
+data/
+panel/data/
+nexanode-data/
+.tools/
+.e2e/
+*.zip
+node_modules/
+dist/

@@ -1,0 +1,13 @@
+.git
+.github
+.tools
+.e2e
+.env
+data
+panel/data
+nexanode-data
+dist
+docs
+tests
+*.zip
+node_modules

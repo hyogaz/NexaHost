@@ -1,0 +1,35 @@
+services:
+  painel:
+    build:
+      context: .
+      dockerfile: panel/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      PANEL_SECRET: ${PANEL_SECRET:?defina PANEL_SECRET no .env}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      CURSEFORGE_API_KEY: ${CURSEFORGE_API_KEY:-}
+    volumes:
+      - painel-dados:/data
+    restart: unless-stopped
+  # Máquina hospedeira opcional (só onde houver CPU/RAM sobrando).
+  # Cadastre a máquina no painel e cole o token em NEXANODE_TOKEN.
+  nexanode:
+    profiles: ["node"]
+    build:
+      context: .
+      dockerfile: nexanode/Dockerfile
+    environment:
+      NEXAHOST_PANEL: ${NEXAHOST_PANEL:-http://painel:8080}
+      NEXANODE_TOKEN: ${NEXANODE_TOKEN:-}
+    volumes:
+      - node-dados:/data
+    restart: unless-stopped
+volumes:
+  painel-dados:
+  node-dados:

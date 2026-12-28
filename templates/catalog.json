@@ -1,0 +1,500 @@
+{
+ "version": "0.1.0",
+ "templates": [
+  {
+   "id": "paper",
+   "game": "Minecraft Java",
+   "name": "Paper",
+   "status": "funcional",
+   "strategy": "papermc",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Download oficial pela API Fill da PaperMC, com checksum SHA-256.",
+   "project": "paper",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "purpur",
+   "game": "Minecraft Java",
+   "name": "Purpur",
+   "status": "funcional",
+   "strategy": "purpur",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Download oficial pela API do Purpur.",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "vanilla",
+   "game": "Minecraft Java",
+   "name": "Vanilla",
+   "status": "funcional",
+   "strategy": "mojang",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Download oficial pelo manifesto da Mojang/Microsoft.",
+   "addons": []
+  },
+  {
+   "id": "fabric",
+   "game": "Minecraft Java",
+   "name": "Fabric",
+   "status": "funcional",
+   "strategy": "fabric",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Server launcher oficial pela meta API do Fabric.",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "folia",
+   "game": "Minecraft Java",
+   "name": "Folia",
+   "status": "funcional",
+   "strategy": "papermc",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 2048,
+   "stopCommand": "stop",
+   "notes": "Projeto Folia na API Fill da PaperMC.",
+   "project": "folia",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "spigot",
+   "game": "Minecraft Java",
+   "name": "Spigot",
+   "status": "experimental",
+   "strategy": "manual",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "A Spigot não distribui o jar pronto: exige compilar com BuildTools na máquina. Envie o jar compilado ou use Paper/Purpur.",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "forge",
+   "game": "Minecraft Java",
+   "name": "Forge",
+   "status": "experimental",
+   "strategy": "forge-installer",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 2048,
+   "stopCommand": "stop",
+   "notes": "Instalador oficial do Forge executado na máquina; depende da versão escolhida.",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "neoforge",
+   "game": "Minecraft Java",
+   "name": "NeoForge",
+   "status": "experimental",
+   "strategy": "neoforge-installer",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 2048,
+   "stopCommand": "stop",
+   "notes": "Instalador oficial do NeoForge executado na máquina.",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "quilt",
+   "game": "Minecraft Java",
+   "name": "Quilt",
+   "status": "experimental",
+   "strategy": "quilt",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Instalador oficial do Quilt (quilt-installer).",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "mohist",
+   "game": "Minecraft Java",
+   "name": "Mohist",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 2048,
+   "stopCommand": "stop",
+   "notes": "Releases oficiais do MohistMC no GitHub.",
+   "repo": "MohistMC/Mohist",
+   "assetPattern": "mohist-.*\\.jar$",
+   "addons": [
+    "plugins",
+    "mods"
+   ]
+  },
+  {
+   "id": "arclight",
+   "game": "Minecraft Java",
+   "name": "Arclight",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 25565,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 2048,
+   "stopCommand": "stop",
+   "notes": "Releases oficiais do Arclight no GitHub; escolha o arquivo da versão do jogo.",
+   "repo": "IzzelAliz/Arclight",
+   "assetPattern": "arclight-.*\\.jar$",
+   "addons": [
+    "plugins",
+    "mods"
+   ]
+  },
+  {
+   "id": "velocity",
+   "game": "Minecraft Proxy",
+   "name": "Velocity",
+   "status": "funcional",
+   "strategy": "papermc",
+   "port": 25577,
+   "protocol": "tcp",
+   "runtime": "java21",
+   "minRamMb": 512,
+   "stopCommand": "end",
+   "notes": "Projeto Velocity na API Fill da PaperMC.",
+   "project": "velocity",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "bungeecord",
+   "game": "Minecraft Proxy",
+   "name": "BungeeCord",
+   "status": "experimental",
+   "strategy": "direct-jar",
+   "port": 25577,
+   "protocol": "tcp",
+   "runtime": "java17",
+   "minRamMb": 512,
+   "stopCommand": "end",
+   "notes": "Jar oficial do CI da SpigotMC (hub.spigotmc.org).",
+   "url": "https://hub.spigotmc.org/jenkins/job/BungeeCord/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "waterfall",
+   "game": "Minecraft Proxy",
+   "name": "Waterfall",
+   "status": "experimental",
+   "strategy": "papermc",
+   "port": 25577,
+   "protocol": "tcp",
+   "runtime": "java17",
+   "minRamMb": 512,
+   "stopCommand": "end",
+   "notes": "Projeto Waterfall na API Fill da PaperMC (descontinuado pela PaperMC; prefira Velocity).",
+   "project": "waterfall",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "bedrock",
+   "game": "Minecraft Bedrock",
+   "name": "Bedrock Dedicated Server",
+   "status": "experimental",
+   "strategy": "bedrock",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "native",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Download oficial em minecraft.net; o link direto muda por versão e pode exigir aceite na página.",
+   "addons": []
+  },
+  {
+   "id": "pocketmine",
+   "game": "Minecraft Bedrock",
+   "name": "PocketMine-MP",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "php",
+   "minRamMb": 512,
+   "stopCommand": "stop",
+   "notes": "Phar oficial das releases; exige PHP 8.2+ com extensões na máquina.",
+   "repo": "pmmp/PocketMine-MP",
+   "assetPattern": "PocketMine-MP\\.phar$",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "powernukkitx",
+   "game": "Minecraft Bedrock",
+   "name": "PowerNukkitX",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "java21",
+   "minRamMb": 1024,
+   "stopCommand": "stop",
+   "notes": "Releases oficiais do PowerNukkitX no GitHub.",
+   "repo": "PowerNukkitX/PowerNukkitX",
+   "assetPattern": ".*\\.jar$",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "nukkit",
+   "game": "Minecraft Bedrock",
+   "name": "Nukkit",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "java17",
+   "minRamMb": 512,
+   "stopCommand": "stop",
+   "notes": "Releases do Nukkit (CloudburstMC).",
+   "repo": "CloudburstMC/Nukkit",
+   "assetPattern": ".*\\.jar$",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "geyser",
+   "game": "Minecraft Bedrock",
+   "name": "GeyserMC (standalone)",
+   "status": "funcional",
+   "strategy": "geyser",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "java17",
+   "minRamMb": 512,
+   "stopCommand": "geyser stop",
+   "notes": "Geyser-Standalone oficial (download.geysermc.org). É ponte Bedrock→Java: aponte para um servidor Java.",
+   "addons": []
+  },
+  {
+   "id": "floodgate",
+   "game": "Minecraft Bedrock",
+   "name": "Floodgate",
+   "status": "experimental",
+   "strategy": "manual",
+   "port": 19132,
+   "protocol": "udp",
+   "runtime": "java17",
+   "minRamMb": 256,
+   "stopCommand": "stop",
+   "notes": "Floodgate é plugin do Geyser/servidor Java, não servidor standalone: instale pela aba Plugins de um servidor Paper/Velocity.",
+   "addons": []
+  },
+  {
+   "id": "terraria",
+   "game": "Terraria",
+   "name": "Terraria Vanilla",
+   "status": "funcional",
+   "strategy": "terraria",
+   "port": 7777,
+   "protocol": "tcp",
+   "runtime": "native",
+   "minRamMb": 512,
+   "stopCommand": "exit",
+   "notes": "Servidor dedicado oficial de terraria.org (zip com binário Linux).",
+   "addons": []
+  },
+  {
+   "id": "tmodloader",
+   "game": "Terraria",
+   "name": "tModLoader",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 7777,
+   "protocol": "tcp",
+   "runtime": "dotnet",
+   "minRamMb": 1024,
+   "stopCommand": "exit",
+   "notes": "Releases oficiais do tModLoader; exige .NET 8 na máquina.",
+   "repo": "tModLoader/tModLoader",
+   "assetPattern": "tModLoader\\.zip$",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "tshock",
+   "game": "Terraria",
+   "name": "TShock",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 7777,
+   "protocol": "tcp",
+   "runtime": "dotnet",
+   "minRamMb": 512,
+   "stopCommand": "exit",
+   "notes": "Releases oficiais do TShock; exige .NET 6+ na máquina.",
+   "repo": "Pryaxis/TShock",
+   "assetPattern": "TShock-.*-linux.*\\.zip$",
+   "addons": [
+    "plugins"
+   ]
+  },
+  {
+   "id": "luanti",
+   "game": "Outros jogos",
+   "name": "Luanti",
+   "status": "experimental",
+   "strategy": "github-release",
+   "port": 30000,
+   "protocol": "udp",
+   "runtime": "native",
+   "minRamMb": 512,
+   "stopCommand": "shutdown",
+   "notes": "Releases oficiais do Luanti (antigo Minetest); servidor headless pode exigir compilação conforme a plataforma.",
+   "repo": "luanti-org/luanti",
+   "assetPattern": ".*linux.*",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "openttd",
+   "game": "Outros jogos",
+   "name": "OpenTTD",
+   "status": "funcional",
+   "strategy": "openttd",
+   "port": 3979,
+   "protocol": "tcp+udp",
+   "runtime": "native",
+   "minRamMb": 256,
+   "stopCommand": "quit",
+   "notes": "Binário oficial do CDN do OpenTTD (linux-generic).",
+   "addons": []
+  },
+  {
+   "id": "mindustry",
+   "game": "Outros jogos",
+   "name": "Mindustry",
+   "status": "funcional",
+   "strategy": "github-release",
+   "port": 6567,
+   "protocol": "tcp+udp",
+   "runtime": "java17",
+   "minRamMb": 512,
+   "stopCommand": "exit",
+   "notes": "Server jar oficial das releases do Mindustry.",
+   "repo": "Anuken/Mindustry",
+   "assetPattern": "server-release\\.jar$",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "factorio",
+   "game": "Outros jogos",
+   "name": "Factorio",
+   "status": "experimental",
+   "strategy": "factorio",
+   "port": 34197,
+   "protocol": "udp",
+   "runtime": "native",
+   "minRamMb": 1024,
+   "stopCommand": "/quit",
+   "notes": "Headless oficial de factorio.com; versões estáveis podem exigir conta Factorio vinculada.",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "stardew",
+   "game": "Outros jogos",
+   "name": "Stardew Valley",
+   "status": "manual",
+   "strategy": "manual",
+   "port": 24642,
+   "protocol": "udp",
+   "runtime": "dotnet",
+   "minRamMb": 512,
+   "stopCommand": "stop",
+   "notes": "Não há servidor dedicado oficial gratuito: exige os arquivos do jogo do usuário + SMAPI/modo cooperativo. Envie seus arquivos pela aba Arquivos.",
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "dst",
+   "game": "Outros jogos",
+   "name": "Don't Starve Together",
+   "status": "experimental",
+   "strategy": "steamcmd",
+   "port": 10999,
+   "protocol": "udp",
+   "runtime": "steamcmd",
+   "minRamMb": 1024,
+   "stopCommand": "c_shutdown(true)",
+   "notes": "Dedicated server via SteamCMD (app 343050); exige token de cluster da Klei.",
+   "steamApp": 343050,
+   "addons": [
+    "mods"
+   ]
+  },
+  {
+   "id": "zomboid",
+   "game": "Outros jogos",
+   "name": "Project Zomboid",
+   "status": "experimental",
+   "strategy": "steamcmd",
+   "port": 16261,
+   "protocol": "udp",
+   "runtime": "steamcmd",
+   "minRamMb": 2048,
+   "stopCommand": "quit",
+   "notes": "Dedicated server via SteamCMD (app 380870).",
+   "steamApp": 380870,
+   "addons": [
+    "mods"
+   ]
+  }
+ ]
+}
