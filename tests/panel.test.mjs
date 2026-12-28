@@ -87,6 +87,19 @@ test('Terraria: tamanho do mundo 1/2/3, padrão grande, troca nas configuraçõe
   const patch = await call('PATCH', '/api/servers/' + id, { world_size: 2 });
   assert.equal(patch.status, 200);
   assert.equal(patch.data.server.world_size, 2);
+  // padrões do Senhor: Corrupção, Clássico, semente aleatória gerada e guardada
+  assert.equal(padrao.data.server.world_evil, 1);
+  assert.equal(padrao.data.server.world_difficulty, 0);
+  assert.match(padrao.data.server.world_seed, /^\d+$/);
+  // opções editáveis persistem; inválidos caem nos padrões
+  const opt = await call('PATCH', '/api/servers/' + id,
+    { world_seed: 'minha-seed', world_evil: 2, world_difficulty: 2 });
+  assert.equal(opt.data.server.world_seed, 'minha-seed');
+  assert.equal(opt.data.server.world_evil, 2);
+  assert.equal(opt.data.server.world_difficulty, 2);
+  const inv = await call('PATCH', '/api/servers/' + id, { world_evil: 9, world_difficulty: 9 });
+  assert.equal(inv.data.server.world_evil, 1);
+  assert.equal(inv.data.server.world_difficulty, 0);
 });
 test('playit: heartbeat guarda claim/endereço, servidor expõe endereço efetivo e manual', async () => {
   await call('POST', '/api/auth/login', { email: 'teste@nexa.dev', password: 'senha12345' });
@@ -126,10 +139,11 @@ test('playit: heartbeat guarda claim/endereço, servidor expõe endereço efetiv
   const got = await call('GET', '/api/servers/' + srv.data.server.id);
   assert.equal(got.data.server.effective_address, 'terraria-teste.gl.at.ply.gg:25565');
   assert.equal(got.data.server.playit.address, 'terraria-teste.gl.at.ply.gg:25565');
-  // fallback manual editável vence o túnel; inválido é limpo
+  // IP principal é o do playit; manual é só fallback, inválido é limpo
   const patch = await call('PATCH', '/api/servers/' + srv.data.server.id,
     { public_address_manual: 'meu.gl.at.ply.gg:12345' });
-  assert.equal(patch.data.server.effective_address, 'meu.gl.at.ply.gg:12345');
+  assert.equal(patch.data.server.public_address_manual, 'meu.gl.at.ply.gg:12345');
+  assert.equal(patch.data.server.effective_address, 'terraria-teste.gl.at.ply.gg:25565');
   const bad = await call('PATCH', '/api/servers/' + srv.data.server.id,
     { public_address_manual: 'javascript:alert(1)' });
   assert.equal(bad.data.server.public_address_manual, '');
